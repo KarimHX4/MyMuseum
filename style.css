@@ -336,3 +336,5 @@ details.mmerge summary{cursor:pointer;color:var(--mute);font-size:14px;font-weig
 @media(prefers-color-scheme:light){.gbtn{background:#fff;color:#1f1f1f}}
 .gbtn:disabled{opacity:.6}
 #gdMsg:empty{display:none}
+
+.wall h1 .sub{font-weight:500;font-style:italic;opacity:.85}

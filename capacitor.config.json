@@ -1,6 +1,6 @@
 {
   "appId": "io.github.karimhx4.mymuseum",
-  "appName": "MyMuseum",
+  "appName": "MyMuseum : Carnet de musées",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

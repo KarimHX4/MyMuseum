@@ -24,6 +24,16 @@ writeFileSync(manifest, m);
 
 cpSync('android-res', 'android/app/src/main/res', { recursive: true });
 
+// Nom de l'app : complet dans les réglages Android et le sélecteur d'apps,
+// court sous l'icône (le lanceur coupe les noms longs).
+const strings = 'android/app/src/main/res/values/strings.xml';
+if (existsSync(strings)) {
+  let x = readFileSync(strings, 'utf8');
+  x = x.replace(/(<string name="app_name">)[^<]*(<\/string>)/, '$1MyMuseum : Carnet de musées$2')
+       .replace(/(<string name="title_activity_main">)[^<]*(<\/string>)/, '$1MyMuseum$2');
+  writeFileSync(strings, x);
+}
+
 const gradle = 'android/app/build.gradle';
 const n = parseInt(process.env.BUILD_NUMBER || '1', 10);
 let g = readFileSync(gradle, 'utf8');

@@ -63,7 +63,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: MyMuseum 1.0.${{ github.run_number }}
+          name: "MyMuseum : Carnet de musées 1.0.${{ github.run_number }}"
           body: APK à installer sur Android. Ouvrez cette page depuis le téléphone et touchez MyMuseum.apk.
           files: MyMuseum.apk
           make_latest: true

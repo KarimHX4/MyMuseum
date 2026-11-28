@@ -1,4 +1,4 @@
-# MyMuseum
+# MyMuseum : Carnet de musées
 
 Carnet de visite de musée pour Android (et navigateur), **100 % gratuit**.
 Vous photographiez une œuvre qui vous plaît : elle est identifiée, une **fiche** est créée à partir de **Wikidata** et **Wikipédia** (avec une analyse **Gemini** si vous ajoutez une clé gratuite), puis l'œuvre est **rangée dans le dossier de son musée**, avec un sous-dossier par **exposition temporaire**.
