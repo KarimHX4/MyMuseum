@@ -327,3 +327,12 @@ details.mmerge summary{cursor:pointer;color:var(--mute);font-size:14px;font-weig
 .cartrow{flex-direction:column;gap:8px}
 .cartrow .ct{display:inline-flex;align-items:center;gap:8px}.cartrow .ct svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
 .cartrow .cb{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+
+/* sauvegarde Google Drive */
+.gdst{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:6px 0 4px!important;color:var(--ink)!important;font-size:17px!important}
+.gdst span{color:var(--mute);font-size:15px}
+.gdrow{justify-content:center;margin:6px 0 4px}
+.gbtn{display:inline-flex;align-items:center;gap:12px;min-height:48px;padding:10px 22px;border-radius:8px;border:1px solid #747775;background:#131314;color:#e3e3e3;font:500 16px/1.2 system-ui,Roboto,Arial,sans-serif}
+@media(prefers-color-scheme:light){.gbtn{background:#fff;color:#1f1f1f}}
+.gbtn:disabled{opacity:.6}
+#gdMsg:empty{display:none}

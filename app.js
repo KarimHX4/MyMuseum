@@ -11,7 +11,9 @@ const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(
 const paras=t=>String(t||'').split(/\n+/).map(x=>x.trim()).filter(Boolean).map(p=>p.startsWith('§ ')?'<h4>'+esc(p.slice(2))+'</h4>':'<p>'+esc(p)+'</p>').join('');
 const list=a=>Array.isArray(a)&&a.length?'<ul>'+a.map(x=>'<li>'+esc(typeof x==='string'?x:Object.values(x||{}).join(' — '))+'</li>').join('')+'</ul>':'';
 const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const fdate=d=>{try{return new Date(d+'T12:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})}catch(e){return d||''}};
+const L=window.MM_LANG||'fr',LOCALE=()=>window.MM_LOCALE||'fr-FR';
+const LANGFR={fr:'français',en:'anglais',de:'allemand',es:'espagnol',it:'italien',nl:'néerlandais'}[L]||'français';
+const fdate=d=>{try{return new Date(d+'T12:00').toLocaleDateString(LOCALE(),{day:'numeric',month:'long',year:'numeric'})}catch(e){return d||''}};
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const LS={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const isNative=()=>!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
@@ -21,7 +23,7 @@ let tt;function toast(m,ms=4200){const t=$('#toast');t.textContent=m;t.hidden=fa
 async function getJSON(url,opt){let r;try{r=await fetch(url,opt)}catch(e){throw new Error('Pas de connexion internet (ou service injoignable).')}if(!r.ok)throw new Error('Erreur '+r.status+' de '+new URL(url).hostname);return r.json()}
 
 /* ---------- réglages ---------- */
-const cfg=Object.assign({gemKey:'',model:'',models:[],autoLoc:true,frame:'auto',rangement:'origine',preferRef:false,autoCrop:true},LS.get('mm.cfg2',null)||{autoLoc:LS.get('mm.cfg',{}).autoLoc!==false});
+const cfg=Object.assign({gemKey:'',model:'',models:[],autoLoc:true,frame:'auto',rangement:'origine',preferRef:false,autoCrop:true,photoQ:'std'},LS.get('mm.cfg2',null)||{autoLoc:LS.get('mm.cfg',{}).autoLoc!==false});
 const saveCfg=()=>LS.set('mm.cfg2',cfg);
 const hasAI=()=>!!cfg.gemKey;
 
@@ -74,7 +76,7 @@ async function withThumbs(it,prev){
 }
 async function thumbAll(){for(const it of [...S.items]){if((it.photo&&!(it.th instanceof Blob))||(it.refPhoto&&!(it.rth instanceof Blob))){
   const cur=S.items.find(x=>x.id===it.id);if(!cur)continue;await withThumbs(cur,null);try{await DB.put(cur)}catch(e){}await new Promise(r=>setTimeout(r,30))}}}
-async function save(it){const i=S.items.findIndex(x=>x.id===it.id);await withThumbs(it,i<0?null:S.items[i]);if(i<0)S.items.unshift(it);else S.items[i]=it;try{await DB.put(it)}catch(e){toast('Enregistrement impossible : '+(e&&e.message||e))}}
+async function save(it){const i=S.items.findIndex(x=>x.id===it.id);await withThumbs(it,i<0?null:S.items[i]);if(i<0)S.items.unshift(it);else S.items[i]=it;driveAutoSoon();try{await DB.put(it)}catch(e){toast('Enregistrement impossible : '+(e&&e.message||e))}}
 function upd(id,patch){const it=S.items.find(x=>x.id===id);if(!it)return;return save({...it,...patch})}
 
 /* ---------- visite en cours ---------- */
@@ -180,20 +182,21 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 const WD='https://www.wikidata.org/w/api.php';
 const wdApi=p=>getJSON(WD+'?'+new URLSearchParams({...p,format:'json',origin:'*'}));
 const cl=(e,p)=>(((e&&e.claims)||{})[p]||[]).filter(s=>s.rank!=='deprecated').map(s=>s.mainsnak&&s.mainsnak.datavalue&&s.mainsnak.datavalue.value).filter(v=>v!=null);
-const lbl=e=>e?((e.labels&&(e.labels.fr||e.labels.en)||{}).value||e.id):'';
-const dsc=e=>e&&e.descriptions?((e.descriptions.fr||e.descriptions.en)||{}).value||'':'';
+const pickL=o=>o&&(o[L]||o.fr||o.en);
+const lbl=e=>e?((e.labels&&pickL(e.labels)||{}).value||e.id):'';
+const dsc=e=>e&&e.descriptions?(pickL(e.descriptions)||{}).value||'':'';
 const roman=n=>{const m=[[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];let s='';for(const[v,r]of m)while(n>=v){s+=r;n-=v}return s};
 function wdTime(v){
   if(!v||!v.time)return '';
   const neg=v.time[0]==='-';const y=parseInt(v.time.slice(1,v.time.indexOf('-',1)),10);if(!y)return '';
-  const bc=neg?' av. J.-C.':'';
-  if(v.precision<=7){const c=Math.ceil(y/100);return roman(c)+(c===1?'er':'e')+' siècle'+bc}
-  if(v.precision===8)return 'années '+Math.floor(y/10)*10+bc;
+  const bc=neg?BC():'';
+  if(v.precision<=7)return centuryLabel(neg?-Math.ceil(y/100):Math.ceil(y/100));
+  if(v.precision===8){const d=Math.floor(y/10)*10;return ({fr:'années '+d,en:d+'s',de:d+'er Jahre',es:'años '+d,it:'anni '+d,nl:'jaren '+d}[L]||'années '+d)+bc}
   return y+bc;
 }
 async function wdEntities(ids,props='labels|descriptions|claims|sitelinks'){
   const out={};ids=[...new Set(ids.filter(Boolean))];
-  for(let i=0;i<ids.length;i+=50){const j=await wdApi({action:'wbgetentities',ids:ids.slice(i,i+50).join('|'),props,languages:'fr|en',sitefilter:'frwiki|enwiki'});Object.assign(out,j.entities||{})}
+  for(let i=0;i<ids.length;i+=50){const j=await wdApi({action:'wbgetentities',ids:ids.slice(i,i+50).join('|'),props,languages:[...new Set([L,'fr','en'])].join('|'),sitefilter:[...new Set([L+'wiki','frwiki','enwiki'])].join('|')});Object.assign(out,j.entities||{})}
   return out;
 }
 const commonsThumb=(file,w=240)=>file?'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(file)+'?width='+w:'';
@@ -221,7 +224,7 @@ async function museumQid(name){
   try{
     const j=await wdApi({action:'query',list:'search',srsearch:`${name.replace(/["~*]/g,' ')} haswbstatement:${MUS_TYPES}`,srlimit:1,srnamespace:0});
     q=((j.query&&j.query.search)||[])[0]?.title||'';
-    if(!q){const k2=await wdApi({action:'wbsearchentities',search:name,language:'fr',limit:5,type:'item'});const hit=(k2.search||[]).find(s=>/mus[ée]e|museum|galerie|gallery|fondation|palais|château|collection/i.test(s.description||''));q=hit?hit.id:''}
+    if(!q){const k2=await wdApi({action:'wbsearchentities',search:name,language:L,limit:5,type:'item'});const hit=(k2.search||[]).find(s=>/mus[ée]e|museum|galerie|gallery|fondation|palais|château|collection/i.test(s.description||''));q=hit?hit.id:''}
   }catch(e){return ''}
   cache[k]=q;LS.set('mm.qids',cache);
   if(norm(name)===norm(vis.musee)&&q){vis.qid=q;saveVis()}
@@ -247,7 +250,7 @@ async function wikiIntro(lang,title){
   let t=pg.extract.trim();if(t.length>1600){const c=t.lastIndexOf('. ',1600);t=t.slice(0,c>400?c+1:1600)+'…'}
   return {lang,title:pg.title,url:`https://${lang}.wikipedia.org/wiki/`+encodeURIComponent(pg.title.replace(/ /g,'_')),intro:t};
 }
-function pickWiki(sl){if(!sl)return null;if(sl.frwiki)return ['fr',sl.frwiki.title];if(sl.enwiki)return ['en',sl.enwiki.title];return null}
+function pickWiki(sl){if(!sl)return null;if(sl[L+'wiki'])return [L,sl[L+'wiki'].title];if(sl.frwiki)return ['fr',sl.frwiki.title];if(sl.enwiki)return ['en',sl.enwiki.title];return null}
 async function wdFull(qid){
   const e=(await wdEntities([qid]))[qid];if(!e)return null;
   const refs=['P170','P186','P135','P136','P195','P276','P31','P180'].flatMap(p=>cl(e,p).slice(0,p==='P180'?8:5).map(v=>v.id));
@@ -351,12 +354,12 @@ function identPrompt(hint,withCartel,cartelOnly,name){
   return `Tu es conservateur de musée et historien de l'art. ${name?'Le visiteur indique le nom de l’œuvre : « '+name+' ». Retrouve cette œuvre et donne ses informations'+(withCartel||!cartelOnly?' ; la photo jointe (l’œuvre ou son cartel) sert seulement à vérifier qu’il s’agit bien d’elle':'')+'. Si plusieurs œuvres portent ce nom, choisis la plus probable vu le lieu de visite et propose les autres en candidats.':cartelOnly?'La photo jointe montre le cartel (l’étiquette) d’une œuvre, prise par un visiteur : l’œuvre elle-même n’est pas photographiée. Identifie l’œuvre d’après le texte du cartel.':'Identifie l’œuvre d’art sur la première photo, prise par un visiteur (prise de biais possible, reflets, cadre).'}${cartelOnly?'':withCartel?' La seconde photo montre le cartel de l’œuvre : sers-t’en en priorité.':' Si un cartel est lisible sur la photo, sers-t’en.'}
 ${ctxText()}${hint?'\nIndice donné par le visiteur : '+hint:''}
 Réponds par un objet JSON :
-{"reconnu":true,"confiance":"haute|moyenne|faible","titre":"titre usuel en français","titre_original":"","artiste":"nom complet ou 'Anonyme' + atelier/culture","date":"date ou période","technique":"technique et support","dimensions":"si connues, sinon ''","mouvement":"","conservation":{"institution":"musée ou institution qui possède l'œuvre (son nom, pas le département)","ville":""},"lieu_visite":{"musee":"nom officiel complet du lieu où le visiteur la voit","ville":""},"exposition":"nom de l'exposition temporaire si elle y est présentée, sinon ''","en_pret":false,"candidats":[{"titre":"","artiste":"","institution":""}],"remarque":"une phrase sur ce qui fonde ou limite l'identification"}
+{"reconnu":true,"confiance":"haute|moyenne|faible","titre":"titre usuel en ${LANGFR}","titre_original":"","artiste":"nom complet ou 'Anonyme' + atelier/culture","date":"date ou période","technique":"technique et support","dimensions":"si connues, sinon ''","mouvement":"","conservation":{"institution":"musée ou institution qui possède l'œuvre (son nom, pas le département)","ville":""},"lieu_visite":{"musee":"nom officiel complet du lieu où le visiteur la voit","ville":""},"exposition":"nom de l'exposition temporaire si elle y est présentée, sinon ''","en_pret":false,"candidats":[{"titre":"","artiste":"","institution":""}],"remarque":"une phrase sur ce qui fonde ou limite l'identification"}
 Règles : n'invente jamais. Si tu hésites, confiance "faible" ou "moyenne" et jusqu'à 3 candidats crédibles. Pour une œuvre anonyme ou peu connue, donne un titre descriptif et la culture, l'époque et la fonction probables. Si le visiteur a indiqué un lieu, reprends-le sous son nom officiel. Si l'œuvre appartient à une autre institution que le lieu de visite, en_pret = true.`;
 }
 function wikiDigest(w,max=7000){if(!w)return '';let s='';for(const x of w.sections){s+=(x.h?'\n## '+x.h+'\n':'')+x.t.replace(/^§ /gm,'### ')+'\n';if(s.length>max)break}return s.slice(0,max)}
 function fichePrompt(f,wd,wiki){
-  return `Tu es historien de l'art et médiateur de musée. Rédige en français la fiche d'une œuvre qu'un visiteur a aimée, pour qu'il en apprenne plus après sa visite. Ton : expert mais vivant, précis, sans remplissage.
+  return `Tu es historien de l'art et médiateur de musée. Rédige en ${LANGFR} la fiche d'une œuvre qu'un visiteur a aimée, pour qu'il en apprenne plus après sa visite. Ton : expert mais vivant, précis, sans remplissage.
 Œuvre : « ${f.titre} »${f.artiste?', '+f.artiste:''}${f.date?', '+f.date:''}${f.technique?', '+f.technique:''}. Conservée par : ${f.conservation||'non précisé'}. Vue à : ${f.vuA||f.musee||'?'}${(f.vuVille||f.ville)?' ('+(f.vuVille||f.ville)+')':''}${f.expo?', exposition temporaire « '+f.expo+' »':''}.
 ${wd?`Données Wikidata : ${JSON.stringify({createur:wd.creators,date:wd.date,materiaux:wd.materiaux,dimensions:wd.dimensions,mouvement:wd.mouvement,genre:wd.genre,represente:wd.represente,collection:wd.collection})}\n`:''}${wiki?`Article Wikipédia (${wiki.lang}) « ${wiki.title} », à utiliser comme source principale ; ne contredis pas ses faits :\n"""${wikiDigest(wiki)}"""\n`:''}${f.photo?'La photo jointe est celle du visiteur : appuie la description sur ce qu’on y voit.\n':''}Réponds par un objet JSON :
 {"accroche":"2 ou 3 phrases qui disent pourquoi cette œuvre compte","technique":"","dimensions":"ou ''","mouvement":"","contexte":"contexte historique, commande et création (2 paragraphes séparés par \\n)","description":"ce qu'on voit, du général au détail (1 à 2 paragraphes)","analyse":{"composition":"","couleur_lumiere_matiere":"","symbolique_interpretations":""},"artiste":"portrait de l'artiste centré sur ce qui éclaire l'œuvre (1 paragraphe)","histoire_oeuvre":"provenance, réception, restaurations, déplacements notables","anecdotes":["2 à 4 faits surprenants mais vérifiés"],"a_regarder":["4 à 6 détails précis à observer en la revoyant"],"oeuvres_liees":[{"titre":"","artiste":"","lieu":"où la voir","lien":"pourquoi la rapprocher"}],"aller_plus_loin":["3 à 5 livres, documentaires ou visites réels"],"debats":"ce qui est incertain ou discuté ; '' si rien","mots_cles":["5 à 8 mots-clés"]}
@@ -365,7 +368,7 @@ Règles : uniquement des faits sûrs ; signale l'incertitude plutôt que d'inven
 
 /* ---------- photo ---------- */
 // Décodage + réduction en une seule passe (décodage hors du fil principal quand c'est possible).
-async function shrinkC(file,max=1600){
+async function shrinkC(file,max=1600,quality=.86){
   let src=null,url='';
   try{src=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){src=null}
   try{
@@ -375,9 +378,17 @@ async function shrinkC(file,max=1600){
     const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,c.width,c.height);
     c.naturalWidth=c.width;c.naturalHeight=c.height;
     // l’encodage JPEG se fait en tâche de fond pendant la détection des bords
-    const blobP=new Promise((r,j)=>c.toBlob(b=>b?r(b):j(new Error('Image illisible')),'image/jpeg',.86));
+    const blobP=new Promise((r,j)=>c.toBlob(b=>b?r(b):j(new Error('Image illisible')),'image/jpeg',quality));
     return {blobP,canvas:c};
   }finally{if(url)URL.revokeObjectURL(url);if(src&&src.close)src.close()}
+}
+// qualité des photos enregistrées : Standard 1600 px, Économe 1000 px, Originale = fichier du téléphone
+const PHOTOQ={std:{max:1600,q:.86},eco:{max:1000,q:.82},orig:{max:0,q:.92}};
+const photoQ=()=>PHOTOQ[cfg.photoQ]||PHOTOQ.std;
+async function keepOriginal(file){
+  if(/^image\/(jpeg|webp)$/.test(file.type)&&file.size>0)return file;
+  const bm=await createImageBitmap(file,{imageOrientation:'from-image'});const c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);if(bm.close)bm.close();
+  return await new Promise((r,j)=>c.toBlob(b=>b?r(b):j(new Error('Image illisible')),'image/jpeg',.92));
 }
 async function shrink(file,max=1600){return await (await shrinkC(file,max)).blobP}
 const nextFrame=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
@@ -424,8 +435,9 @@ async function takeFile(file){
   try{
     const keepReplace=S.replace,keepCartel=S.cartel;resetCap();S.replace=keepReplace;if(keepCartel)setCartel(keepCartel);
     S.cap='prep';S.prepCartel=false;renderCap();await nextFrame();
-    let {blobP,canvas}=await shrinkC(file);
-    let blob2=cfg.autoCrop!==false?await autoCropOffer(blobP,canvas):await blobP;canvas=null;
+    const PQ=photoQ();let {blobP,canvas}=await shrinkC(file,PQ.max||1600,PQ.q);
+    if(!PQ.max){blobP.catch(()=>{});blobP=keepOriginal(file)}
+    let blob2=cfg.autoCrop!==false?await autoCropOffer(blobP,canvas,!PQ.max):await blobP;canvas=null;
     S.cap='idle';
     S.photo={blob:blob2,url:URL.createObjectURL(blob2)};S.photoHash='';
     startIdentify();
@@ -444,7 +456,7 @@ cv.addEventListener('drop',e=>{e.preventDefault();cv.classList.remove('drag');ta
 
 /* ---------- identification ---------- */
 const replBase=()=>S.replace&&S.items.find(x=>x.id===S.replace);
-const curMuseum=()=>{const m=$('#cVu');const b=replBase();const bv=b&&(b.vuA||b.musee);return (m&&m.value.trim())||(bv&&bv!=='Lieu non précisé'&&bv)||$('#vMusee').value.trim()};
+const curMuseum=()=>{const m=$('#cVu');const b=replBase();const bv=b&&(b.vuA||b.musee);return (m&&m.value.trim())||(bv&&bv!=='Lieu non précisé'&&bv!==window.tr('Lieu non précisé')&&bv)||$('#vMusee').value.trim()};
 async function identify(name){
   name=typeof name==='string'?name.trim():'';
   const run=newRun();S.identName=name;S.cap='ident';renderCap();
@@ -517,7 +529,7 @@ async function ocrCartel(){
   }catch(e){if(run!==RUN)return;S.cap='find';renderCap();toast(e.message,6000)}
 }
 async function savePending(){
-  const it={id:S.replace||newId(),createdAt:Date.now(),visite:today(),titre:'Œuvre à identifier',artiste:'',date:'',musee:$('#vMusee').value.trim()||'Lieu non précisé',ville:$('#vVille').value.trim(),vuA:$('#vMusee').value.trim()||'Lieu non précisé',vuVille:$('#vVille').value.trim(),expo:$('#vExpo').value.trim(),conservation:'',photo:S.photo?S.photo.blob:S.cartel,cartel:S.cartel||null,pending:true,notes:'',favori:false,qa:[]};
+  const it={id:S.replace||newId(),createdAt:Date.now(),visite:today(),titre:window.tr('Œuvre à identifier'),artiste:'',date:'',musee:$('#vMusee').value.trim()||window.tr('Lieu non précisé'),ville:$('#vVille').value.trim(),vuA:$('#vMusee').value.trim()||window.tr('Lieu non précisé'),vuVille:$('#vVille').value.trim(),expo:$('#vExpo').value.trim(),conservation:'',photo:S.photo?S.photo.blob:S.cartel,cartel:S.cartel||null,pending:true,notes:'',favori:false,qa:[]};
   if(S.replace){const old=S.items.find(x=>x.id===S.replace);if(old)Object.assign(it,{createdAt:old.createdAt,visite:old.visite,musee:old.musee,ville:old.ville,vuA:old.vuA||old.musee,vuVille:old.vuVille||old.ville,expo:old.expo,notes:old.notes,favori:old.favori})}
   Object.assign(it,await measure(it.photo),{loc:it.loc||locFor(it.musee),phash:S.photo?(S.photoHash||await phash(S.photo.blob)):'',chash:S.cartel?(S.cartelHash||await phash(S.cartel)):''});
   await save(it);resetCap();renderCap();fillLists();toast('Photo gardée : vous la retrouverez dans « Œuvres », à identifier.');openFiche(it.id);
@@ -625,7 +637,7 @@ const cap1=s=>s?s[0].toUpperCase()+s.slice(1):'';
 function homeName(s){const parts=String(s||'').split(/\s*[,;]\s*/).map(x=>x.trim()).filter(Boolean);if(!parts.length)return '';return cap1(parts.find(x=>MUS_RE.test(x)&&!DEPT_RE.test(x))||parts.find(x=>!DEPT_RE.test(x))||parts[0])}
 function homeCityOf(s){return String(s||'').split(/\s*,\s*/).slice(1).find(x=>x&&!MUS_RE.test(x))||''}
 function homeFromWD(wd){if(!wd)return '';const c=[...String(wd.collection||'').split(', '),...String(wd.lieu||'').split(', ')].filter(Boolean);return cap1(c.find(x=>MUS_RE.test(x)&&!DEPT_RE.test(x))||String(wd.lieu||'').split(', ')[0]||c[0]||'')}
-function folderFor(it){return it.vuA||homeName(it.conservation)||'Lieu non précisé'}
+function folderFor(it){return it.vuA||homeName(it.conservation)||window.tr('Lieu non précisé')}
 function folderCity(it,folder){return norm(folder)===norm(it.vuA)?it.vuVille||'':it.homeVille||homeCityOf(it.conservation)||''}
 function syncVu(){
   const cf=S.cf,cons=$('#cCons'),vu=$('#cVu'),vi=$('#cVille');if(!cf||!cons||!vu)return;
@@ -634,7 +646,7 @@ function syncVu(){
   if(!cf.villeDirty)vi.value=!h||norm(h)===norm(cf.visitM)?cf.visitV:norm(h)===norm(cf.homeM)?cf.homeV:'';
   updDest();
 }
-function updDest(){const e=$('#cDest');if(!e)return;const h=$('#cCons').value.trim(),v=$('#cVu').value.trim()||h||'Lieu non précisé';
+function updDest(){const e=$('#cDest');if(!e)return;const h=$('#cCons').value.trim(),v=$('#cVu').value.trim()||h||window.tr('Lieu non précisé');
   e.innerHTML=`Apparaîtra dans <b>Musées visités › ${esc(v)}</b>${h&&norm(h)!==norm(v)?` et dans <b>Musées d’origine › ${esc(h)}</b>`:''}.`}
 const enPret=f=>{const h=homeName(f.conservation);return !!(f.expo&&h&&norm(h)!==norm(f.vuA||f.musee))};
 function backToForm(f){
@@ -668,7 +680,7 @@ function applySources(it,src){
 async function create(){
   const v=id=>$(id).value.trim();
   const id0=S.ident||{};
-  const co0=id0.conservation||{};const f={titre:v('#cTitre')||'Œuvre sans titre',artiste:v('#cArt'),date:v('#cDate'),conservation:v('#cCons'),vuA:v('#cVu')||'Lieu non précisé',vuVille:v('#cVille'),homeVille:co0.ville&&norm(homeName(co0.institution))===norm(v('#cCons'))?co0.ville:'',expo:v('#cExpo'),technique:id0.technique||'',dimensions:id0.dimensions||'',mouvement:id0.mouvement||'',photo:S.photo?S.photo.blob:null,cartel:S.cartel||null};
+  const co0=id0.conservation||{};const f={titre:v('#cTitre')||window.tr('Œuvre sans titre'),artiste:v('#cArt'),date:v('#cDate'),conservation:v('#cCons'),vuA:v('#cVu')||window.tr('Lieu non précisé'),vuVille:v('#cVille'),homeVille:co0.ville&&norm(homeName(co0.institution))===norm(v('#cCons'))?co0.ville:'',expo:v('#cExpo'),technique:id0.technique||'',dimensions:id0.dimensions||'',mouvement:id0.mouvement||'',photo:S.photo?S.photo.blob:null,cartel:S.cartel||null};
   if(!S.replace&&S.cf&&!S.cf.vuDirty&&f.expo!==vis.expo){vis.expo=f.expo;saveVis();$('#vExpo').value=f.expo}
   if(!S.replace&&S.cf&&S.cf.vuDirty)setVisit(f.vuA,f.vuVille,f.expo,vis.source==='gps'&&norm(f.vuA)===norm(vis.musee)?'gps':'manuel',norm(f.vuA)===norm(vis.musee)?vis.qid:undefined,norm(f.vuA)===norm(vis.musee)&&vis.lat!=null?{lat:vis.lat,lon:vis.lon}:null);
   const qid=S.match&&S.match.qid||'';
@@ -756,7 +768,7 @@ function museums(mode){
   return [...m.values()].sort((a,b)=>(a.key==='_')-(b.key==='_')||b.items[0].createdAt-a.items[0].createdAt);
 }
 function ocard(it){
-  return `<button class="ocard" data-o="${esc(it.id)}">${frameWrap(it,`<div class="ci" style="${ciStyle(it)}">${thumb(it)}</div>`)}<h3>${esc(it.titre)}</h3><div class="meta">${esc([it.artiste,it.date].filter(Boolean).join(', '))}</div>${it.pending?'<span class="tag l">À identifier</span> ':''}${it.favori?'<span class="tag">Coup de cœur</span> ':''}${it.enPret?'<span class="tag l">Prêt</span>':''}</button>`;
+  return `<button class="ocard" data-o="${esc(it.id)}">${frameWrap(it,`<div class="ci" style="${ciStyle(it)}">${thumb(it)}</div>`)}<h3 translate="no">${esc(it.titre)}</h3><div class="meta" translate="no">${esc([it.artiste,it.date].filter(Boolean).join(', '))}</div>${it.pending?'<span class="tag l">À identifier</span> ':''}${it.favori?'<span class="tag">Coup de cœur</span> ':''}${it.enPret?'<span class="tag l">Prêt</span>':''}</button>`;
 }
 function bindCards(root){root.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>openFiche(b.dataset.o))}
 
@@ -852,7 +864,7 @@ function renderFiche(){
     ${useRefFor(it)&&wd&&wd.image?`<p class="src" style="margin-top:8px">Image de référence · <a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(wd.image)}" target="_blank" rel="noopener">Wikimedia Commons</a></p>`:''}
     <div class="frow"><button class="btn small" id="frBtn" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="1"/><rect x="7" y="7" width="10" height="10"/></svg>Cadre · ${esc(frameLabel(frameOf(it)))}</button>${wd&&wd.image&&it.photo?`<div class="segm sm" id="srcSeg"><button data-s="own" aria-pressed="${!useRefFor(it)}">Ma photo</button><button data-s="ref" aria-pressed="${useRefFor(it)}">Image de référence</button></div>`:''}</div>
     <div class="pick" id="fpick" hidden>${framePicker(it.frame||'',autoFrameFor(it))}</div>
-    <div class="seen">Vue le <b>${esc(fdate(it.visite))}</b> à <b>${esc(cap1(it.vuA||it.musee))}</b>${(it.vuVille||it.ville)?', '+esc(it.vuVille||it.ville):''}${it.expo?`<br>Exposition temporaire « <b>${esc(it.expo)}</b> »${it.enPret&&it.conservation?' — prêt de '+esc(homeName(it.conservation)):''}`:norm(it.vuA||it.musee)===norm(it.musee)?'<br>Collections permanentes':''}${homeName(it.conservation)&&norm(homeName(it.conservation))!==norm(it.vuA||it.musee)?`<br>Musée d’origine : <b>${esc(homeName(it.conservation))}</b>`:''}</div>
+    <div class="seen"><div>Vue le <b>${esc(fdate(it.visite))}</b> à <b>${esc(cap1(it.vuA||it.musee))}</b>${(it.vuVille||it.ville)?', '+esc(it.vuVille||it.ville):''}</div>${it.expo?`<div>Exposition temporaire « <b>${esc(it.expo)}</b> »${it.enPret&&it.conservation?' — prêt de '+esc(homeName(it.conservation)):''}</div>`:norm(it.vuA||it.musee)===norm(it.musee)?'<div>Collections permanentes</div>':''}${homeName(it.conservation)&&norm(homeName(it.conservation))!==norm(it.vuA||it.musee)?`<div>Musée d’origine : <b>${esc(homeName(it.conservation))}</b></div>`:''}</div>
     <div class="toolbar"><button class="btn small fav" id="fv" aria-pressed="${!!it.favori}">${it.favori?'Coup de cœur':'Ajouter aux coups de cœur'}</button><button class="btn small" id="cp">Copier la fiche</button>${it.photo?'<button class="btn small" id="crp">Recadrer</button>':''}${it.pending?'':'<button class="btn small" id="rg">Mettre à jour</button><button class="btn small" id="rid">Changer d’œuvre</button>'}<button class="btn small" id="dl">Supprimer</button></div>
     <details class="edit"><summary>Corriger l’œuvre ou le lieu</summary>
       <label class="f">Titre<input id="eT"></label><div class="g2"><label class="f">Artiste<input id="eA"></label><label class="f">Date<input id="eD"></label></div>
@@ -861,7 +873,7 @@ function renderFiche(){
       <div class="g2"><label class="f">Exposition temporaire<input id="eX" data-sugg="expos" autocomplete="off"></label><label class="f">Date de visite<input id="eW" type="date"></label></div>
       <button class="btn main small" id="es">Enregistrer</button></details>
   </div>
-  <div><h2>${esc(it.titre)}</h2><div class="who">${esc([it.artiste,it.date].filter(Boolean).join(', '))}</div>
+  <div><h2 translate="no">${esc(it.titre)}</h2><div class="who" translate="no">${esc([it.artiste,it.date].filter(Boolean).join(', '))}</div>
     ${spec.length?`<dl class="spec">${spec.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`:''}
     ${dimsOf(it)?`<div class="blk scale"><h3>À l’échelle</h3>${scaleSVG(dimsOf(it))}</div>`:''}
     ${f.accroche?`<p class="lead2">${esc(f.accroche)}</p>`:intro?`<div class="lead2 wikiintro">${paras(intro.t)}</div>`:''}
@@ -869,13 +881,13 @@ function renderFiche(){
     ${f.description?`<div class="blk"><h3>Ce que l’on voit</h3>${paras(f.description)}</div>`:''}
     ${(a.composition||a.couleur_lumiere_matiere||a.symbolique_interpretations)?`<div class="blk"><h3>Analyse</h3>${a.composition?'<h4>Composition</h4>'+paras(a.composition):''}${a.couleur_lumiere_matiere?'<h4>Couleur, lumière, matière</h4>'+paras(a.couleur_lumiere_matiere):''}${a.symbolique_interpretations?'<h4>Symbolique et interprétations</h4>'+paras(a.symbolique_interpretations):''}</div>`:''}
     ${f.a_regarder&&f.a_regarder.length?`<div class="blk"><h3>À regarder de près</h3>${list(f.a_regarder)}</div>`:''}
-    ${f.artiste?`<div class="blk"><h3>${esc(it.artiste||'L’artiste')}</h3>${paras(f.artiste)}</div>`:aw?`<div class="blk"><h3>${esc(it.artiste||aw.title)}</h3>${paras(aw.intro)}<p class="src">Wikipédia${aw.lang!=='fr'?' (en anglais)':''} · <a href="${esc(safeUrl(aw.url))}" target="_blank" rel="noopener">lire l’article</a></p></div>`:''}
+    ${f.artiste?`<div class="blk"><h3>${esc(it.artiste||'L’artiste')}</h3>${paras(f.artiste)}</div>`:aw?`<div class="blk"><h3>${esc(it.artiste||aw.title)}</h3>${paras(aw.intro)}<p class="src">Wikipédia${aw.lang!==L?' ('+aw.lang.toUpperCase()+')':''} · <a href="${esc(safeUrl(aw.url))}" target="_blank" rel="noopener">lire l’article</a></p></div>`:''}
     ${f.histoire_oeuvre?`<div class="blk"><h3>Histoire de l’œuvre</h3>${paras(f.histoire_oeuvre)}</div>`:''}
     ${f.anecdotes&&f.anecdotes.length?`<div class="blk"><h3>Anecdotes</h3>${list(f.anecdotes)}</div>`:''}
     ${f.debats?`<div class="blk"><h3>Débats et incertitudes</h3>${paras(f.debats)}</div>`:''}
     ${lies?`<div class="blk"><h3>Œuvres à rapprocher</h3><ul>${lies}</ul></div>`:''}
     ${f.aller_plus_loin&&f.aller_plus_loin.length?`<div class="blk"><h3>Pour aller plus loin</h3>${list(f.aller_plus_loin)}</div>`:''}
-    ${w?`<div class="blk"><h3>${noAI?'L’œuvre en détail':'L’article Wikipédia'}</h3>${(noAI?[]:intro?[{h:'Introduction',t:intro.t}]:[]).concat(rest).map((s,i)=>`<details class="wsec"${noAI&&i<2?' open':''}><summary>${esc(s.h)}</summary>${paras(s.t)}</details>`).join('')}<p class="src">Texte : Wikipédia${w.lang!=='fr'?' (en anglais)':''}, licence CC BY-SA · <a href="${esc(safeUrl(w.url))}" target="_blank" rel="noopener">article complet</a>${it.qid?` · <a href="https://www.wikidata.org/wiki/${esc(it.qid)}" target="_blank" rel="noopener">Wikidata</a>`:''}</p></div>`:it.qid?`<p class="src">Données : <a href="https://www.wikidata.org/wiki/${esc(it.qid)}" target="_blank" rel="noopener">Wikidata</a> (pas d’article Wikipédia pour cette œuvre)</p>`:''}
+    ${w?`<div class="blk"><h3>${noAI?'L’œuvre en détail':'L’article Wikipédia'}</h3>${(noAI?[]:intro?[{h:'Introduction',t:intro.t}]:[]).concat(rest).map((s,i)=>`<details class="wsec"${noAI&&i<2?' open':''}><summary>${esc(s.h)}</summary>${paras(s.t)}</details>`).join('')}<p class="src">Texte : Wikipédia${w.lang!==L?' ('+w.lang.toUpperCase()+')':''}, licence CC BY-SA · <a href="${esc(safeUrl(w.url))}" target="_blank" rel="noopener">article complet</a>${it.qid?` · <a href="https://www.wikidata.org/wiki/${esc(it.qid)}" target="_blank" rel="noopener">Wikidata</a>`:''}</p></div>`:it.qid?`<p class="src">Données : <a href="https://www.wikidata.org/wiki/${esc(it.qid)}" target="_blank" rel="noopener">Wikidata</a> (pas d’article Wikipédia pour cette œuvre)</p>`:''}
     ${!w&&noAI&&!it.pending?`<div class="blk"><p class="note">Pas de texte pour cette œuvre. ${hasAI()?'« Mettre à jour » demandera une analyse à Gemini.':'Ajoutez une clé Gemini gratuite dans les Réglages pour obtenir une analyse, ou liez une fiche Wikidata avec « Changer d’œuvre ».'}</p></div>`:''}
     <div class="blk"><h3>Mes notes</h3><textarea class="inp" id="nt" placeholder="Ce qui m’a touché, avec qui j’étais, ce que je veux revoir…"></textarea></div>
     <div class="blk"><h3>Poser une question</h3>${hasAI()?`<div id="qal">${(it.qa||[]).map(x=>`<div class="qa"><div class="q">${esc(x.q)}</div><div class="a">${esc(x.a)}</div></div>`).join('')}</div>
@@ -907,7 +919,7 @@ function renderFiche(){
   const dl=$('#dl');let armed=false;dl.onclick=async()=>{
     if(!armed){armed=true;dl.textContent='Confirmer la suppression';dl.classList.add('danger');setTimeout(()=>{armed=false;if(dl.isConnected){dl.textContent='Supprimer';dl.classList.remove('danger')}},4000);return}
     S.items=S.items.filter(x=>x.id!==it.id);dropURLs(it.id);
-    try{await DB.del(it.id)}catch(e){}
+    try{await DB.del(it.id)}catch(e){}driveAutoSoon();
     toast('Œuvre supprimée');S.mmode='visite';S.museum=norm(it.vuA||it.musee)||'_';show('musees');
   };
   const rg=$('#rg');if(rg)rg.onclick=async()=>{
@@ -922,7 +934,7 @@ function renderFiche(){
     e.preventDefault();const q=$('#qi').value.trim();if(!q)return;
     $('#qi').value='';const box=document.createElement('div');box.className='qa';box.innerHTML=`<div class="q"></div><div class="a">…</div>`;box.firstChild.textContent=q;$('#qal').appendChild(box);
     const c=cur();const prev=(c.qa||[]).slice(-3).map(x=>'Q : '+x.q+'\nR : '+x.a).join('\n');
-    const prompt=`Tu es historien de l'art. Réponds en français, précisément, en 1 à 3 paragraphes sans titres ni listes, à la question d'un visiteur sur l'œuvre « ${c.titre} »${c.artiste?' de '+c.artiste:''}${c.date?' ('+c.date+')':''}, conservée par ${c.conservation||c.musee}.
+    const prompt=`Tu es historien de l'art. Réponds en ${LANGFR}, précisément, en 1 à 3 paragraphes sans titres ni listes, à la question d'un visiteur sur l'œuvre « ${c.titre} »${c.artiste?' de '+c.artiste:''}${c.date?' ('+c.date+')':''}, conservée par ${c.conservation||c.musee}.
 ${c.wiki?'Extrait de Wikipédia sur l’œuvre :\n"""'+wikiDigest(c.wiki,5000)+'"""\n':''}${f.accroche?'Résumé de sa fiche : '+f.accroche+'\n':''}${prev?'Questions déjà posées :\n'+prev+'\n':''}Si tu n'es pas sûr, dis-le. Réponds directement, sans préambule.
 Question : ${q}`;
     try{const t=await gemini({prompt,images:c.photo?[c.photo]:[],maxTokens:4096,onText:txt=>{box.lastChild.textContent=txt}});box.lastChild.textContent=t;await upd(it.id,{qa:[...(cur().qa||[]),{q,a:t,t:Date.now()}]})}
@@ -933,8 +945,11 @@ Question : ${q}`;
 /* ---------- réglages & sauvegarde ---------- */
 async function renderReglages(){
   const root=$('#v-reglages');
-  let used='';try{const e=await navigator.storage.estimate();used=(e.usage/1048576).toFixed(1)+' Mo utilisés'}catch(e){}
+  let used='';try{const e=await navigator.storage.estimate();used=fmtSize(e.usage)+' utilisés'}catch(e){}
   root.innerHTML=`<div class="set"><div class="head"><h2>Réglages</h2></div>
+  <div class="card"><h3>Langue</h3>
+    <div class="chips" id="sLang">${[['system','Système'],['fr','Français'],['en','English'],['de','Deutsch'],['es','Español'],['it','Italiano'],['nl','Nederlands']].map(([v,l])=>`<button class="chip" data-l="${v}" aria-pressed="${(window.MM_LANGPREF||'system')===v}"${v==='system'?'':' translate="no"'}>${l}</button>`).join('')}</div>
+  </div>
   <div class="card"><h3>Reconnaissance par Gemini (gratuit, facultatif)</h3>
     <p>Sans clé, l’app fonctionne avec Wikidata, Wikipédia et la lecture du cartel. Avec une clé Gemini <b>gratuite</b>, elle reconnaît l’œuvre sur la photo et rédige une analyse. La clé se crée en deux minutes sur <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com</a>, sans carte bancaire. Ne cliquez pas sur « Set up billing » : tant qu’aucun moyen de paiement n’est lié, rien ne peut être facturé.</p>
     <details class="howto"${cfg.gemKey?'':' open'}><summary>Comment obtenir une clé gratuite</summary>
@@ -961,14 +976,35 @@ async function renderReglages(){
   <div class="card"><h3>Image dans le cadre</h3>
     <label class="sw"><input type="checkbox" id="sRef"><div><b>Afficher l’image de référence quand elle existe</b><span>Pour les œuvres reliées à Wikidata, l’image de Wikimedia Commons remplace votre photo dans les cadres, le mur et les listes (elle est téléchargée une fois puis gardée sur l’appareil). Votre photo reste disponible, et chaque fiche a son propre choix.</span></div></label>
   </div>
+  <div class="card"><h3>Photos</h3>
+    <div class="chips" id="sPQ">${[['std','Standard (1600 px)'],['eco','Économe (1000 px)'],['orig','Originale']].map(([v,l])=>`<button class="chip" data-q="${v}" aria-pressed="${(cfg.photoQ||'std')===v}">${l}</button>`).join('')}</div>
+    <p class="note">Les photos sont stockées sur l’appareil. Pour 100 Mo : Standard ≈ 350 photos, Économe ≈ 750 photos, Originale ≈ 20 à 40 photos selon le téléphone. Le réglage s’applique aux nouvelles photos uniquement.</p>
+  </div>
   <div class="card"><h3>Recadrage</h3>
     <label class="sw"><input type="checkbox" id="sCrop"><div><b>Proposer un recadrage automatique après chaque photo</b><span>Avant l’analyse, l’app repère les bords du tableau (sans son cadre quand elle le distingue) et redresse la perspective. Vous pouvez ajuster les coins ou garder la photo entière. Le bouton « Automatique » est aussi disponible dans « Recadrer ».</span></div></label>
   </div>
   <div class="card"><h3>Localisation</h3>
     <label class="sw"><input type="checkbox" id="sLoc"><div><b>Détecter automatiquement le musée</b><span>À l’ouverture de l’app (et au retour après 20 min), votre position est comparée aux musées d’OpenStreetMap. Vous pouvez toujours saisir ou corriger le lieu à la main.</span></div></label>
   </div>
+  <div class="card"><h3>Sauvegarde cloud (Google Drive)</h3>
+    <p>Une copie de vos photos et de votre collection, dans votre propre Google Drive (dossier « ${DFOLDER} »). L’app ne voit que les fichiers qu’elle a créés.</p>
+    <div id="gdBox"></div>
+    <details class="howto" id="gdHow"><summary>Configurer la connexion Google (une seule fois, gratuit)</summary>
+      <p>Google demande que chaque app qui écrit dans Drive ait son propre « identifiant client ». Il se crée gratuitement, sans carte bancaire :</p>
+      <ol>
+        <li>Ouvrez <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">console.cloud.google.com</a> et créez un projet (par exemple « MyMuseum »).</li>
+        <li>Dans <b>API et services → Bibliothèque</b>, cherchez <b>Google Drive API</b> et touchez <b>Activer</b>.</li>
+        <li>Dans <b>Google Auth Platform</b> (écran de consentement OAuth) : type <b>Externe</b>, nom « MyMuseum », votre adresse e-mail. Dans <b>Audience</b>, ajoutez votre adresse Gmail comme <b>utilisateur test</b>.</li>
+        <li>Dans <b>Clients → Créer un client</b> : type <b>Application Web</b>, et dans « Origines JavaScript autorisées » ajoutez <code>https://karimhx4.github.io</code>. Copiez l’<b>ID client</b> (il finit par <code>.apps.googleusercontent.com</code>).</li>
+        <li>Pour l’app Android, créez un second client de type <b>Android</b> : nom du package <code>io.github.karimhx4.mymuseum</code>, empreinte SHA-1 <code>0D:7E:D9:95:30:7C:27:6A:00:8F:25:57:FF:AA:42:D9:E5:02:08:D9</code>.</li>
+        <li>Collez l’ID client <b>Web</b> ci-dessous (c’est le même pour le site et l’app Android).</li>
+      </ol>
+      <p>L’ID client n’est pas un secret, contrairement à la clé Gemini. Seul l’accès « fichiers créés par l’app » (drive.file) est demandé : MyMuseum ne peut pas lire le reste de votre Drive.</p>
+      <label class="f">ID client Google (Application Web)<input id="sGClient" autocomplete="off" spellcheck="false" placeholder="123456789-abc….apps.googleusercontent.com"></label>
+    </details>
+  </div>
   <div class="card"><h3>Mes données</h3>
-    <p>${plural(S.items.length,'œuvre')} enregistrée${S.items.length>1?'s':''} sur cet appareil${used?' · '+used:''}. Elles ne sont pas synchronisées : faites une sauvegarde de temps en temps (par exemple vers Google Drive).</p>
+    <p>${plural(S.items.length,'œuvre')} enregistrée${S.items.length>1?'s':''} sur cet appareil${used?' · '+used:''}. Exportez un fichier de sauvegarde si vous voulez une copie hors de Google Drive.</p>
     <div class="row"><button class="btn" id="sExp">Exporter une sauvegarde</button><button class="btn" id="sImp">Importer une sauvegarde</button><button class="btn danger" id="sClr">Tout effacer</button></div>
   </div>
   <p class="note">MyMuseum · lieux © contributeurs OpenStreetMap · données Wikidata (CC0) · textes Wikipédia (CC BY-SA) · lecture du cartel : Tesseract</p></div>`;
@@ -983,10 +1019,14 @@ async function renderReglages(){
   $('#sShow').onclick=()=>{k.type=k.type==='password'?'text':'password';$('#sShow').textContent=k.type==='password'?'Afficher':'Masquer'};
   const sd=$('#sDel');if(sd)sd.onclick=()=>{cfg.gemKey='';saveCfg();renderReglages();renderCap();toast('Clé retirée : l’app fonctionne sans IA.')};
   const m=$('#sModel');m.value=cfg.model||PREF[0];m.onchange=()=>{cfg.model=m.value;saveCfg()};
+  root.querySelectorAll('#sLang [data-l]').forEach(b=>b.onclick=()=>{if(b.getAttribute('aria-pressed')==='true')return;LS.set('mm.lang',b.dataset.l);location.hash='#reglages';location.reload()});
+  root.querySelectorAll('#sPQ [data-q]').forEach(b=>b.onclick=()=>{cfg.photoQ=b.dataset.q;saveCfg();root.querySelectorAll('#sPQ [data-q]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
   const sc=$('#sCrop');sc.checked=cfg.autoCrop!==false;sc.onchange=()=>{cfg.autoCrop=sc.checked;saveCfg()};
   const l=$('#sLoc');l.checked=cfg.autoLoc;l.onchange=()=>{cfg.autoLoc=l.checked;saveCfg();if(l.checked)toast('La détection se fera à la prochaine ouverture, ou avec « Me localiser ».')};
   const sr=$('#sRef');sr.checked=!!cfg.preferRef;sr.onchange=async()=>{cfg.preferRef=sr.checked;saveCfg();if(sr.checked){const todo=S.items.filter(i=>i.wd&&i.wd.image&&!i.refPhoto&&i.useRef!==false);if(todo.length){toast('Téléchargement de '+plural(todo.length,'image')+' de référence…');let ok=0;for(const i of todo){try{await upd(i.id,await fetchRef(i));ok++}catch(e){}}toast(ok+' / '+todo.length+' image'+(todo.length>1?'s':'')+' de référence téléchargée'+(ok>1?'s':''))}}};
   root.querySelectorAll('#spick [data-f]').forEach(b=>b.onclick=()=>{cfg.frame=b.dataset.f||'auto';saveCfg();renderReglages()});
+  renderDrive();const gc=$('#sGClient');gc.value=cfg.gClient||'';gc.onchange=()=>{const v=gc.value.trim();if(v&&!/\.apps\.googleusercontent\.com$/.test(v)){toast('Cet ID ne ressemble pas à un ID client Google (…apps.googleusercontent.com).');return}cfg.gClient=v;saveCfg();gInit=false;renderDrive();if(v){toast('ID client enregistré');loadGIS().catch(()=>{})}};
+  if(gClient()&&!gNative())loadGIS().catch(()=>{});
   $('#sExp').onclick=exportBackup;
   $('#sImp').onclick=()=>$('#inBackup').click();
   const c=$('#sClr');let armed=false;c.onclick=async()=>{
@@ -994,6 +1034,125 @@ async function renderReglages(){
     await DB.clear();S.items=[];urls.forEach(x=>URL.revokeObjectURL(x.u));urls.clear();toast('Carnet effacé');renderReglages();
   };
 }
+/* ---------- sauvegarde cloud : Google Drive (dossier créé par l’app, accès limité à ses propres fichiers) ---------- */
+// Identifiant client OAuth « Application Web » (public, ce n’est pas un secret). Peut aussi être saisi dans Réglages.
+const GCLIENT_DEFAULT='';
+const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file',DFOLDER='MyMuseum — Sauvegardes',DINDEX='MyMuseum-collection.json';
+const gClient=()=>(cfg.gClient||GCLIENT_DEFAULT||'').trim();
+const GD=Object.assign({email:'',last:0,folder:'',index:'',files:{},auto:true,count:0},LS.get('mm.gdrive',{}));
+const saveGD=()=>LS.set('mm.gdrive',GD);
+let gTok=LS.get('mm.gtok',null);const tokOk=()=>gTok&&gTok.exp>Date.now()+60e3;
+const fmtSize=n=>{const fr=L==='fr',dec=['fr','de','es','it','nl'].includes(L);return n<1024*1024?Math.max(1,Math.round(n/1024))+(fr?' ko':' KB'):(n/1048576).toFixed(n<10*1048576?1:0).replace('.',dec?',':'.')+(fr?' Mo':' MB')};
+function dataSize(){let n=0;for(const it of S.items){for(const k of ['photo','refPhoto','cartel','th','rth'])if(it[k]instanceof Blob)n+=it[k].size;const o={...it};for(const k of ['photo','refPhoto','cartel','th','rth'])delete o[k];n+=JSON.stringify(o).length}return n}
+let gisP=null;
+function loadGIS(){if(gisP)return gisP;gisP=new Promise((ok,ko)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=()=>ok();s.onerror=()=>{gisP=null;ko(new Error('Impossible de joindre Google (connexion ?)'))};document.head.appendChild(s)});return gisP}
+const gNative=()=>isNative()&&window.Capacitor.Plugins&&window.Capacitor.Plugins.GoogleSignIn;
+let gInit=false;
+// Demande un jeton d’accès (1 h). Sur le web : fenêtre Google ; dans l’APK : sélecteur de compte Android.
+async function gSignIn(){
+  const id=gClient();if(!id)throw new Error('Identifiant client Google manquant : suivez « Configurer la connexion Google ».');
+  let t,email='';
+  if(gNative()){
+    const P=window.Capacitor.Plugins.GoogleSignIn;
+    if(!gInit){await P.initialize({clientId:id,scopes:[DRIVE_SCOPE]});gInit=true}
+    const r=await P.signIn();if(!r||!r.accessToken)throw new Error('Google n’a pas donné l’accès à Drive.');
+    t={tok:r.accessToken,exp:Date.now()+50*60e3};email=r.email||'';
+  }else{
+    if(!(window.google&&google.accounts&&google.accounts.oauth2))await loadGIS();
+    t=await new Promise((ok,ko)=>{
+      const c=google.accounts.oauth2.initTokenClient({client_id:id,scope:'openid email '+DRIVE_SCOPE,
+        callback:r=>{if(r.error)return ko(new Error(r.error_description||r.error));if(!google.accounts.oauth2.hasGrantedAllScopes(r,DRIVE_SCOPE))return ko(new Error('Cochez l’accès à Google Drive pour activer la sauvegarde.'));ok({tok:r.access_token,exp:Date.now()+(Number(r.expires_in)||3600)*1e3})},
+        error_callback:e=>ko(new Error(e&&e.type==='popup_closed'?'Connexion annulée.':e&&e.type==='popup_failed_to_open'?'La fenêtre Google a été bloquée : autorisez les fenêtres pour ce site.':(e&&e.message)||'Connexion annulée.'))});
+      c.requestAccessToken({prompt:GD.email?'':'consent',login_hint:GD.email||undefined});
+    });
+    try{const u=await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+t.tok}})).json();email=u.email||''}catch(e){}
+  }
+  gTok=t;LS.set('mm.gtok',t);if(email)GD.email=email;saveGD();return t.tok;
+}
+async function gApi(path,opt={},raw){
+  if(!tokOk())throw Object.assign(new Error('Session Google expirée : reconnectez-vous.'),{auth:true});
+  const r=await fetch((path.startsWith('http')?'':'https://www.googleapis.com/')+path,{...opt,headers:{Authorization:'Bearer '+gTok.tok,...(opt.headers||{})}});
+  if(r.status===401){gTok=null;LS.set('mm.gtok',null);throw Object.assign(new Error('Session Google expirée : reconnectez-vous.'),{auth:true})}
+  if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}const e=new Error('Google Drive : '+(m||'erreur '+r.status));e.status=r.status;throw e}
+  return raw?r:r.status===204?null:r.json();
+}
+const dq=s=>s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+async function dList(q){let out=[],pt='';do{const r=await gApi('drive/v3/files?'+new URLSearchParams({q,fields:'nextPageToken,files(id,name,size)',pageSize:'1000',spaces:'drive',...(pt?{pageToken:pt}:{})}));out=out.concat(r.files||[]);pt=r.nextPageToken||''}while(pt);return out}
+async function dUpload(name,blob,mime,id){
+  if(id)return gApi('upload/drive/v3/files/'+id+'?uploadType=media&fields=id',{method:'PATCH',headers:{'Content-Type':mime},body:blob});
+  const b='mm'+Math.random().toString(36).slice(2),meta={name,mimeType:mime,parents:[GD.folder]};
+  const body=new Blob(['--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+b+'\r\nContent-Type: '+mime+'\r\n\r\n',blob,'\r\n--'+b+'--\r\n']);
+  return gApi('upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body});
+}
+async function dFolder(){
+  if(GD.folder){try{const f=await gApi('drive/v3/files/'+GD.folder+'?fields=id,trashed');if(!f.trashed)return GD.folder}catch(e){if(e.auth)throw e}}
+  const f=await dList(`name='${dq(DFOLDER)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  GD.folder=f.length?f[0].id:(await gApi('drive/v3/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:DFOLDER,mimeType:'application/vnd.google-apps.folder'})})).id;
+  if(!f.length){GD.files={};GD.index=''}saveGD();return GD.folder;
+}
+const BK=[['photo','o'],['refPhoto','r'],['cartel','c']];
+const fileKey=(it,k)=>it.id+'-'+k+'-'+it[BK.find(x=>x[1]===k)[0]].size;
+let backingUp=null,autoT=0;
+function driveStatus(msg){const e=$('#gdMsg');if(e)e.innerHTML=msg}
+async function driveBackup(quiet){
+  if(backingUp)return backingUp;
+  backingUp=(async()=>{
+    await dFolder();
+    // fichiers déjà présents dans le dossier (utile après une réinstallation)
+    const names=new Map((await dList(`'${GD.folder}' in parents and trashed=false`)).map(f=>[f.name,f.id]));
+    for(const k of Object.keys(GD.files))if(![...names.values()].includes(GD.files[k]))delete GD.files[k];
+    const want=[];for(const it of S.items)for(const [f,k] of BK)if(it[f]instanceof Blob){const key=fileKey(it,k);if(!GD.files[key]&&names.has(key+'.jpg'))GD.files[key]=names.get(key+'.jpg');if(!GD.files[key])want.push([it,f,key])}
+    let i=0;for(const [it,f,key] of want){i++;if(!quiet)driveStatus(`<span class="spin"></span>Envoi des photos : ${i} / ${want.length}`);
+      const r=await dUpload(key+'.jpg',it[f],it[f].type||'image/jpeg');GD.files[key]=r.id;saveGD()}
+    const keep=new Set();const items=S.items.map(it=>{const o={...it};for(const [f,k] of BK){delete o[f];if(it[f]instanceof Blob){o[f+'File']=fileKey(it,k);keep.add(o[f+'File'])}}delete o.th;delete o.rth;return o});
+    if(!quiet)driveStatus('<span class="spin"></span>Enregistrement de la collection…');
+    const json=new Blob([JSON.stringify({app:'MyMuseum',version:3,saved:new Date().toISOString(),items})],{type:'application/json'});
+    let idx=GD.index&&[...names.values()].includes(GD.index)?GD.index:names.get(DINDEX)||'';
+    try{GD.index=(await dUpload(DINDEX,json,'application/json',idx)).id}catch(e){if(idx&&e.status===404)GD.index=(await dUpload(DINDEX,json,'application/json')).id;else throw e}
+    // photos qui n’existent plus (œuvre supprimée, photo recadrée ou remplacée)
+    for(const [key,id] of Object.entries(GD.files))if(!keep.has(key)){try{await gApi('drive/v3/files/'+id,{method:'DELETE'})}catch(e){if(e.auth)throw e}delete GD.files[key]}
+    GD.last=Date.now();GD.count=S.items.length;saveGD();
+  })();
+  try{await backingUp}finally{backingUp=null}
+}
+async function driveRestore(){
+  await dFolder();
+  const files=await dList(`'${GD.folder}' in parents and trashed=false`),byName=new Map(files.map(f=>[f.name,f.id]));
+  const idx=byName.get(DINDEX);if(!idx)throw new Error('Aucune sauvegarde trouvée dans votre Google Drive.');
+  const data=await (await gApi('drive/v3/files/'+idx+'?alt=media',{},true)).json();
+  if(!data||data.app!=='MyMuseum'||!Array.isArray(data.items))throw new Error('Sauvegarde illisible.');
+  const have=new Set(S.items.map(x=>x.id)),todo=data.items.filter(o=>o&&o.id&&!have.has(o.id));
+  let n=0;for(const o of todo){n++;driveStatus(`<span class="spin"></span>Restauration : ${n} / ${todo.length}`);
+    const it={...o};for(const [f] of BK){const key=o[f+'File'];delete it[f+'File'];const id=key&&(GD.files[key]||byName.get(key+'.jpg'));
+      if(id){try{it[f]=await (await gApi('drive/v3/files/'+id+'?alt=media',{},true)).blob();GD.files[key]=id}catch(e){if(e.auth)throw e}}}
+    await DB.put(it)}
+  saveGD();S.items=(await DB.all()).sort((a,b)=>b.createdAt-a.createdAt);fillLists();setTimeout(thumbAll,500);
+  return todo.length;
+}
+// sauvegarde automatique discrète : après un changement, si la session Google est encore valide
+function driveAutoSoon(){if(!GD.auto||!GD.email||!tokOk()||!gClient())return;clearTimeout(autoT);autoT=setTimeout(()=>driveBackup(true).then(()=>{if(S.view==='reglages')renderDrive()}).catch(()=>{}),20e3)}
+const GLOGO='<svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+const agoTxt=t=>{const m=Math.round((Date.now()-t)/60e3);return m<1?'à l’instant':m<60?'il y a '+m+' min':m<1440?'il y a '+Math.round(m/60)+' h':'le '+new Date(t).toLocaleDateString(LOCALE(),{day:'numeric',month:'long'})};
+function renderDrive(){
+  const box=$('#gdBox');if(!box)return;const on=!!GD.email;
+  box.innerHTML=`<p class="gdst"><b>${on?'Connecté':'Non connecté'}</b>${on?`<span>${esc(GD.email)}</span>`:''}</p>
+    <p class="note">Vos données : ${fmtSize(dataSize())}${GD.last?` · dernière sauvegarde ${agoTxt(GD.last)} (${plural(GD.count||0,'œuvre')})`:''}</p>
+    <p class="note" id="gdMsg"></p>
+    ${on?`<div class="row"><button class="btn main" id="gdSave">Sauvegarder maintenant</button><button class="btn" id="gdRest">Restaurer</button><button class="btn small" id="gdOut">Se déconnecter</button></div>
+    <label class="sw"><input type="checkbox" id="gdAuto"><div><b>Sauvegarde automatique</b><span>Après chaque nouvelle œuvre ou modification, tant que la connexion Google est active (environ une heure après « Sauvegarder maintenant »).</span></div></label>`
+    :`<div class="row gdrow"><button class="gbtn" id="gdIn">${GLOGO}<span>Se connecter avec Google</span></button></div>`}`;
+  const run=async(fn,okMsg)=>{const btns=box.querySelectorAll('button');btns.forEach(b=>b.disabled=true);
+    try{if(!tokOk())await gSignIn();const r=await fn();driveStatus('');renderDrive();if(okMsg)toast(okMsg(r))}
+    catch(e){btns.forEach(b=>b.disabled=false);const m=e&&e.message||String(e);if(!/annul|cancel/i.test(m)||e.auth)driveStatus(esc(m));else driveStatus('')}};
+  const bi=$('#gdIn');if(bi)bi.onclick=()=>{if(!gClient()){const d=$('#gdHow');if(d){d.open=true;d.scrollIntoView({behavior:'smooth',block:'start'})}toast('Configurez d’abord la connexion Google (une seule fois).');return}
+    run(async()=>{await gSignIn();await driveBackup()},()=>'Connecté : première sauvegarde terminée')};
+  const bs=$('#gdSave');if(bs)bs.onclick=()=>run(()=>driveBackup(),()=>'Sauvegarde terminée');
+  const br=$('#gdRest');if(br)br.onclick=()=>run(()=>driveRestore(),n=>n?plural(n,'œuvre')+' restaurée'+(n>1?'s':''):'Rien à restaurer : tout est déjà sur cet appareil');
+  const bo=$('#gdOut');if(bo)bo.onclick=async()=>{try{if(gTok&&!gNative())google.accounts.oauth2.revoke(gTok.tok,()=>{});else if(gNative())await window.Capacitor.Plugins.GoogleSignIn.signOut()}catch(e){}
+    gTok=null;LS.set('mm.gtok',null);GD.email='';saveGD();renderDrive();toast('Déconnecté de Google Drive (la sauvegarde reste dans votre Drive).')};
+  const ba=$('#gdAuto');if(ba){ba.checked=GD.auto!==false;ba.onchange=()=>{GD.auto=ba.checked;saveGD()}}
+}
+
 const blobToDataURL=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b)});
 async function exportBackup(){
   if(!S.items.length){toast('Rien à exporter pour le moment');return}
@@ -1080,7 +1239,7 @@ const CAT='<path d="M52 4 59 17Q66 15 73 17L80 6C84 14 85 24 83 32 81 40 77 45 7
 const isFlat=it=>autoFrameFor(it)!=='nu';
 function ratioOf(it){const d=dimsOf(it);if(d&&isFlat(it))return d.w/d.h;const m=dispDims(it);return m.pw&&m.ph?m.pw/m.ph:.8}
 const ciStyle=it=>`aspect-ratio:${Math.max(.45,Math.min(2.2,ratioOf(it))).toFixed(3)}`;
-const fmtN=n=>(Math.round(n*10)/10).toLocaleString('fr-FR');
+const fmtN=n=>(Math.round(n*10)/10).toLocaleString(LOCALE());
 function scaleSVG(d){
   const c=Math.max(150,d.h/2+15),top=c+d.h/2;
   const W=20+26+40+d.w+20,fs=Math.max(top,W)/20,H=top+20+fs*2.2,floor=top+15;
@@ -1173,7 +1332,8 @@ function openCropper(blob,opt={}){
     let url='',img=opt.source||null;
     if(!img){url=URL.createObjectURL(blob);img=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=url});if(!img){URL.revokeObjectURL(url);return res(null)}}
     const W=img.naturalWidth,H=img.naturalHeight,m=.06;
-    Object.assign(C,{img,url,res,out:null,drag:-1,q:opt.quad||[[W*m,H*m],[W*(1-m),H*m],[W*(1-m),H*(1-m)],[W*m,H*(1-m)]]});
+    const qs=opt.quadFrom?W/opt.quadFrom:1,oq=opt.quad&&opt.quad.map(([a,b])=>[a*qs,b*qs]);
+    Object.assign(C,{img,url,res,out:null,drag:-1,q:oq||[[W*m,H*m],[W*(1-m),H*m],[W*(1-m),H*(1-m)],[W*m,H*(1-m)]]});
     $('#cTitle').textContent=opt.propose?'Recadrage automatique proposé : ajustez les coins si besoin':'Placez les 4 coins sur les bords de l’œuvre';
     $('#cCancel').textContent=opt.propose?'Garder la photo entière':'Annuler';
     $('#cOk').disabled=false;$('#cOk').textContent=opt.propose?'Recadrer':'Redresser';
@@ -1222,7 +1382,7 @@ function solve8(A,b){
 function homog(from,to){const A=[],b=[];for(let i=0;i<4;i++){const [x,y]=from[i],[X,Y]=to[i];A.push([x,y,1,0,0,0,-X*x,-X*y]);b.push(X);A.push([0,0,0,x,y,1,-Y*x,-Y*y]);b.push(Y)}return solve8(A,b)}
 async function warp(){
   const img=C.img,q=C.q,d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-  let W=(d(q[0],q[1])+d(q[3],q[2]))/2,H=(d(q[0],q[3])+d(q[1],q[2]))/2;const k=Math.min(1,1600/Math.max(W,H));
+  let W=(d(q[0],q[1])+d(q[3],q[2]))/2,H=(d(q[0],q[3])+d(q[1],q[2]))/2;const k=Math.min(1,(photoQ().max||4096)/Math.max(W,H));
   W=Math.max(16,Math.round(W*k));H=Math.max(16,Math.round(H*k));
   const sc=document.createElement('canvas');sc.width=img.naturalWidth;sc.height=img.naturalHeight;const sx=sc.getContext('2d');sx.drawImage(img,0,0);
   const SW=sc.width,SH=sc.height,src=sx.getImageData(0,0,SW,SH).data;
@@ -1340,15 +1500,16 @@ function refineQuad(img,q,rad){
   return q.map((p0,m)=>{const A=lines[(m+3)%4],B=lines[m];if(!A||!B)return p0;const p=ix(A,B);if(!p)return p0;const r=[p[0]/s,p[1]/s];return Math.hypot(r[0]-p0[0],r[1]-p0[1])<=rad*2.5?r:p0});
 }
 window.__mm=Object.assign(window.__mm||{},{detectQuad,refineQuad,shrinkC});
-async function autoCropOffer(blobP,canvas){
-  let img=canvas||null,url='';const blob=canvas?null:await blobP;
+async function autoCropOffer(blobP,canvas,full){
+  let img=canvas||null,url='';const blob=canvas&&!full?null:await blobP;
   if(!img){url=URL.createObjectURL(blob);img=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=url})}
   if(!img){URL.revokeObjectURL(url);return blob}
   await nextFrame();
   let q=null;try{q=detectQuad(img)}catch(e){}
   if(url)URL.revokeObjectURL(url);
   if(!q){toast('Bords de l’œuvre non détectés : photo gardée telle quelle (« Recadrer » reste possible).');return await blobP}
-  const out=await openCropper(blob||true,{quad:q,propose:true,source:canvas});
+  // « Originale » : on recadre le fichier en pleine définition (coins repérés sur la version réduite)
+  const out=await openCropper(blob||true,full?{quad:q,quadFrom:canvas.width,propose:true}:{quad:q,propose:true,source:canvas});
   return out||await blobP;
 }
 
@@ -1369,7 +1530,9 @@ async function museumCoords(g){
   return null;
 }
 function centuryOf(y){return y<=0?-(Math.ceil(-y/100)||1):Math.ceil(y/100)||1}
-function centuryLabel(c){const a=Math.abs(c);return roman(a)+(a===1?'er':'e')+' siècle'+(c<0?' av. J.-C.':'')}
+const BC=()=>({fr:' av. J.-C.',en:' BC',de:' v. Chr.',es:' a. C.',it:' a.C.',nl:' v.Chr.'}[L]||' av. J.-C.');
+function centuryLabel(c){const a=Math.abs(c),b=c<0?BC():'';const en=a+(a%100>10&&a%100<14?'th':({1:'st',2:'nd',3:'rd'}[a%10]||'th'));
+  return ({en:en+' century',de:a+'. Jahrhundert',es:'siglo '+roman(a),it:roman(a)+' secolo',nl:a+'e eeuw'}[L]||roman(a)+(a===1?'er':'e')+' siècle')+b}
 function renderExplorer(){
   const root=$('#v-explorer');const tab=LS.get('mm.exp','carte');
   if(mapObj){try{mapObj.remove()}catch(e){}mapObj=null}

@@ -18,6 +18,8 @@ Vous photographiez une œuvre qui vous plaît : elle est identifiée, une **fich
 - **Cadres** : doré, baroque, baguette noire, bois clair, cadre fin ou sans cadre. Par défaut, le cadre est choisi **selon l'époque et la technique** ; on peut changer le style par défaut (Réglages) ou le cadre de chaque œuvre (fiche).
 - **Photo** : dans chaque fiche, un bouton bascule entre **votre photo** et **l'image de référence** (Wikimedia Commons) dans le cadre ; Réglages permet de préférer l'image de référence partout. Le bouton **Cadre** ouvre le choix du cadre. Plein écran avec zoom (pincer, double-toucher), comparaison avec l'image de référence, **recadrage en perspective** (on place les 4 coins, la photo est redressée ; le bouton **Automatique** repère seul les bords de l'œuvre).
 - **Recadrage automatique** : juste après la photo ou l'import, et avant l'analyse, l'app détecte les bords du tableau (en écartant le cadre quand elle le distingue), redresse la perspective et vous propose le résultat : on ajuste les coins, on valide, ou on garde la photo entière. Tout se fait sur le téléphone, sans service en ligne. Désactivable dans Réglages.
+- **Langues** : français, anglais, allemand, espagnol, italien et néerlandais (Réglages → Langue ; « Système » suit la langue du téléphone). Les nouvelles fiches Gemini et les articles Wikipédia suivent la langue choisie.
+- **Qualité des photos** : Standard (1600 px), Économe (1000 px) ou Originale (fichier du téléphone), pour les nouvelles photos.
 - **Explorer** : **carte** des musées visités et/ou des musées d'origine (OpenStreetMap), **frise chronologique** par siècle et **statistiques** (artistes, mouvements, siècles, musées visités et musées d'origine).
 
 ## Clé Gemini gratuite (facultative)
@@ -45,6 +47,21 @@ L'app choisit d'elle-même un modèle « Flash » gratuit (Gemini 3.5 Flash en p
 ## Données et sauvegarde
 
 Les fiches et les photos sont stockées **uniquement sur l'appareil**. **Réglages → Exporter une sauvegarde** crée un fichier `.json` (photos incluses) à envoyer vers Drive ou ailleurs ; **Importer** le restaure, par exemple sur un nouveau téléphone.
+
+### Sauvegarde cloud Google Drive
+
+**Réglages → Sauvegarde cloud** envoie les photos et la collection dans votre propre Google Drive (dossier « MyMuseum — Sauvegardes »), puis seulement ce qui a changé. **Restaurer** récupère sur cet appareil les œuvres qui n'y sont pas. L'app ne demande que l'accès `drive.file` : elle ne voit que les fichiers qu'elle a créés.
+
+Google impose un identifiant client OAuth par app (gratuit, sans carte bancaire), à créer une fois :
+
+1. [console.cloud.google.com](https://console.cloud.google.com/projectcreate) → créer un projet « MyMuseum ».
+2. **API et services → Bibliothèque** → **Google Drive API** → **Activer**.
+3. **Google Auth Platform** : type **Externe**, nom de l'app, votre e-mail ; dans **Audience**, ajouter votre adresse Gmail comme **utilisateur test**.
+4. **Clients → Créer un client → Application Web**, origine JavaScript autorisée `https://karimhx4.github.io`. Copier l'ID client.
+5. **Clients → Créer un client → Android** : package `io.github.karimhx4.mymuseum`, SHA-1 `0D:7E:D9:95:30:7C:27:6A:00:8F:25:57:FF:AA:42:D9:E5:02:08:D9` (clé de signature de `android-signing/debug.keystore`).
+6. Coller l'ID client **Web** dans Réglages (ou le mettre dans `GCLIENT_DEFAULT` dans `app.js` : ce n'est pas un secret).
+
+Dans l'APK, la connexion passe par le sélecteur de compte Android (plugin `@capawesome/capacitor-google-sign-in`) ; sur le site, par la fenêtre Google. La session dure environ une heure.
 
 ## Version web
 
